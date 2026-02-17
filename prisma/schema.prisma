@@ -1,0 +1,456 @@
+// This is your Prisma schema file for the Construction Management SaaS
+// Sistema SaaS para Orçamento, Planejamento e Gestão de Obras da Construção Civil
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ==================== USERS & COMPANIES ====================
+
+model Plano {
+  id            String   @id @default(cuid())
+  nome          String
+  codigo        String   @unique
+  valorMensal   Float
+  valorAnual    Float
+  descricao     String
+  recursosJson  String   // JSON string com recursos do plano
+  ordem         Int      @default(0)
+  destaque      Boolean  @default(false)
+  status        String   @default("ativo") // ativo, inativo
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  assinaturas   Assinatura[]
+  empresas      Empresa[]
+
+  @@map("planos")
+}
+
+model Empresa {
+  id            String   @id @default(cuid())
+  nome          String
+  cnpj          String   @unique
+  endereco      String?
+  telefone      String?
+  email         String
+  planoId       String?
+  status        String   @default("ativo") // ativo, inativo, suspenso
+  dataCadastro  DateTime @default(now())
+  dataExpiracao DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  plano         Plano?         @relation(fields: [planoId], references: [id])
+  usuarios      Usuario[]
+  orcamentos    Orcamento[]
+  fornecedores  Fornecedor[]
+  assinaturas   Assinatura[]
+
+  @@map("empresas")
+}
+
+model Permissao {
+  id          String   @id @default(cuid())
+  nome        String   @unique
+  descricao   String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  usuarios    Usuario[]
+
+  @@map("permissoes")
+}
+
+model Usuario {
+  id            String   @id @default(cuid())
+  empresaId     String?
+  nome          String
+  email         String   @unique
+  senha         String
+  cargo         String?  // Administrador, Orçamentista, Engenheiro, Financeiro
+  permissaoId   String?
+  ultimoAcesso  DateTime?
+  status        String   @default("ativo") // ativo, inativo
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  empresa       Empresa?    @relation(fields: [empresaId], references: [id])
+  permissao     Permissao?  @relation(fields: [permissaoId], references: [id])
+  diarioObras   DiarioObra[]
+  fluxoCaixa    FluxoCaixa[]
+
+  @@map("usuarios")
+}
+
+model Assinatura {
+  id            String   @id @default(cuid())
+  empresaId     String
+  planoId       String
+  dataInicio    DateTime
+  dataFim       DateTime?
+  status        String   @default("ativa") // ativa, cancelada, expirada
+  formaPagamento String? // cartao, boleto, pix
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  empresa       Empresa   @relation(fields: [empresaId], references: [id])
+  plano         Plano     @relation(fields: [planoId], references: [id])
+
+  @@map("assinaturas")
+}
+
+// ==================== BUDGETING MODULE ====================
+
+model Insumo {
+  id            String   @id @default(cuid())
+  codigo        String   @unique
+  nome          String
+  unidade       String   // m, m², m³, kg, un, etc
+  tipo          String   // material, mao_obra, equipamento, servico
+  categoria     String?
+  precoMedio    Float     @default(0)
+  precoSinapi   Float     @default(0)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  composicaoItens ComposicaoItem[]
+
+  @@map("insumos")
+}
+
+model Composicao {
+  id            String   @id @default(cuid())
+  codigo        String   @unique
+  nome          String
+  unidade       String
+  tipo          String   // servico, elemento
+  categoria     String?
+  produtividade Float?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  itens         ComposicaoItem[]
+  orcamentoItens OrcamentoItem[]
+
+  @@map("composicoes")
+}
+
+model ComposicaoItem {
+  id            String   @id @default(cuid())
+  composicaoId  String
+  insumoId      String
+  coeficiente   Float    @default(1)
+  perda         Float    @default(0)
+  custoTotal    Float    @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  composicao    Composicao @relation(fields: [composicaoId], references: [id], onDelete: Cascade)
+  insumo        Insumo     @relation(fields: [insumoId], references: [id])
+
+  @@map("composicao_itens")
+}
+
+model Orcamento {
+  id                  String   @id @default(cuid())
+  empresaId           String
+  obraNome            String
+  cliente             String?
+  local               String?
+  dataInicioPrevista  DateTime?
+  dataFimPrevista     DateTime?
+  areaConstruida      Float?
+  tipoObra            String?  // residencial, comercial, industrial, reforma
+  status              String   @default("rascunho") // rascunho, em_analise, aprovado, reprovado
+  bdiPercentual       Float    @default(22.5)
+  custoDireto         Float    @default(0)
+  custoTotal          Float    @default(0)
+  observacoes         String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  empresa             Empresa         @relation(fields: [empresaId], references: [id])
+  itens               OrcamentoItem[]
+  cronogramas         Cronograma[]
+  cotacoes           Cotacao[]
+  diarioObras        DiarioObra[]
+  fluxoCaixa         FluxoCaixa[]
+
+  @@map("orcamentos")
+}
+
+model OrcamentoItem {
+  id            String   @id @default(cuid())
+  orcamentoId   String
+  composicaoId  String
+  quantidade    Float    @default(1)
+  custoUnitario Float    @default(0)
+  custoTotal    Float    @default(0)
+  ordem         Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  orcamento     Orcamento  @relation(fields: [orcamentoId], references: [id], onDelete: Cascade)
+  composicao    Composicao @relation(fields: [composicaoId], references: [id])
+
+  @@map("orcamento_itens")
+}
+
+// ==================== PLANNING MODULE ====================
+
+model Cronograma {
+  id            String   @id @default(cuid())
+  orcamentoId   String
+  nome          String
+  dataInicio    DateTime
+  dataFim       DateTime?
+  status        String   @default("ativo") // ativo, concluido, pausado
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  orcamento     Orcamento   @relation(fields: [orcamentoId], references: [id], onDelete: Cascade)
+  atividades    Atividade[]
+
+  @@map("cronogramas")
+}
+
+model Atividade {
+  id                    String   @id @default(cuid())
+  cronogramaId          String
+  nome                  String
+  descricao             String?
+  dataInicioPrevista    DateTime
+  dataFimPrevista       DateTime?
+  dataInicioReal        DateTime?
+  dataFimReal           DateTime?
+  percentualConcluido   Float    @default(0)
+  status                String   @default("pendente") // pendente, em_andamento, concluido, atrasado
+  ordem                 Int      @default(0)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  cronograma            Cronograma @relation(fields: [cronogramaId], references: [id], onDelete: Cascade)
+
+  @@map("atividades")
+}
+
+// ==================== CONSTRUCTION DIARY ====================
+
+model DiarioObra {
+  id            String   @id @default(cuid())
+  obraId        String
+  data          DateTime
+  responsavelId String?
+  turno         String   @default("manha") // manha, tarde, noite, integral
+  clima         String   @default("bom") // bom, nublado, chuvoso, tempestuoso
+  ocorrencias   String?
+  observacoes   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  obra          Orcamento      @relation(fields: [obraId], references: [id], onDelete: Cascade)
+  responsavel   Usuario?       @relation(fields: [responsavelId], references: [id])
+  maoObra       DiarioMaoObra[]
+
+  @@map("diario_obras")
+}
+
+model DiarioMaoObra {
+  id              String   @id @default(cuid())
+  diarioId        String
+  funcao          String
+  quantidade      Int      @default(0)
+  horasTrabalhadas Float   @default(8)
+  observacoes     String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  diario          DiarioObra @relation(fields: [diarioId], references: [id], onDelete: Cascade)
+
+  @@map("diario_mao_obra")
+}
+
+// ==================== SUPPLIERS & PURCHASING ====================
+
+model Fornecedor {
+  id            String   @id @default(cuid())
+  empresaId     String
+  nomeFantasia  String
+  razaoSocial   String?
+  cnpj          String?
+  contato       String?
+  email         String?
+  telefone      String?
+  endereco      String?
+  cidade        String?
+  estado        String?
+  observacoes   String?
+  status        String   @default("ativo") // ativo, inativo
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  empresa       Empresa    @relation(fields: [empresaId], references: [id])
+  cotacoes      Cotacao[]
+
+  @@map("fornecedores")
+}
+
+model Cotacao {
+  id              String   @id @default(cuid())
+  orcamentoId     String?
+  fornecedorId    String
+  dataSolicitacao DateTime @default(now())
+  dataResposta    DateTime?
+  status          String   @default("solicitada") // solicitada, recebida, aprovada, rejeitada
+  observacoes     String?
+  valorTotal      Float    @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  orcamento       Orcamento?  @relation(fields: [orcamentoId], references: [id])
+  fornecedor      Fornecedor  @relation(fields: [fornecedorId], references: [id])
+  pedidos         Pedido[]
+
+  @@map("cotacoes")
+}
+
+model Pedido {
+  id                    String   @id @default(cuid())
+  cotacaoId             String
+  numeroPedido          String
+  dataPedido            DateTime @default(now())
+  dataEntregaPrevista   DateTime?
+  dataEntregaReal       DateTime?
+  status                String   @default("pendente") // pendente, aprovado, em_transito, entregue, cancelado
+  valorTotal            Float    @default(0)
+  observacoes           String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  cotacao               Cotacao @relation(fields: [cotacaoId], references: [id], onDelete: Cascade)
+
+  @@map("pedidos")
+}
+
+// ==================== FINANCIAL ====================
+
+model FluxoCaixa {
+  id              String   @id @default(cuid())
+  obraId          String?
+  tipo            String   // entrada, saida
+  categoria       String   // material, mao_obra, equipamento, servico, imposto, outros
+  descricao       String
+  dataPrevista    DateTime
+  dataRealizada   DateTime?
+  valorPrevisto   Float    @default(0)
+  valorRealizado  Float?
+  status          String   @default("previsto") // previsto, realizado, cancelado
+  observacoes     String?
+  responsavelId   String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  obra            Orcamento? @relation(fields: [obraId], references: [id])
+  responsavel     Usuario?   @relation(fields: [responsavelId], references: [id])
+
+  @@map("fluxo_caixa")
+}
+
+// ==================== AI MODULE ====================
+
+model ConfiguracaoIA {
+  id              String   @id @default(cuid())
+  nome            String
+  provider        String   // glm, openai, gemini, groq, huggingface, mistral, cohere
+  modelo          String   // glm-4, gpt-4, gemini-pro, etc
+  apiKey          String?  // chave API (criptografada)
+  endpoint        String?  // endpoint personalizado
+  systemPrompt    String?  // prompt do sistema
+  temperatura     Float    @default(0.7)
+  maxTokens       Int      @default(4096)
+  especialidade   String?  // orcamento, composicao, analise, suporte, geral
+  prioridade      Int      @default(1)  // 1-5, sendo 1 a mais alta
+  ativo           Boolean  @default(true)
+  configsJson     String?  // configurações extras em JSON
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  mensagens       MensagemIA[]
+  tarefasDelegadas TarefaIA[] @relation("TarefaDelegada")
+  tarefasRecebidas TarefaIA[] @relation("TarefaRecebida")
+
+  @@map("configuracoes_ia")
+}
+
+model ConversaIA {
+  id              String   @id @default(cuid())
+  empresaId       String?
+  usuarioId       String?
+  titulo          String?
+  contexto        String?  // contexto da conversa (orcamento_id, obra_id, etc)
+  tipo            String   @default("chat") // chat, analise, composicao, orcamento
+  status          String   @default("ativa") // ativa, finalizada, arquivada
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  mensagens       MensagemIA[]
+
+  @@map("conversas_ia")
+}
+
+model MensagemIA {
+  id              String   @id @default(cuid())
+  conversaId      String
+  configuracaoId  String?
+  role            String   // user, assistant, system, agent
+  conteudo        String
+  metadataJson    String?  // metadados extras (tokens, tempo, etc)
+  aprovada        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+
+  conversa        ConversaIA     @relation(fields: [conversaId], references: [id], onDelete: Cascade)
+  configuracao    ConfiguracaoIA? @relation(fields: [configuracaoId], references: [id])
+
+  @@map("mensagens_ia")
+}
+
+model TarefaIA {
+  id              String   @id @default(cuid())
+  conversaId      String?
+  delegadoPor     String   // ID da IA que delegou
+  delegadoPara    String   // ID da IA que recebeu
+  tipo            String   // analise, composicao, validacao, pesquisa
+  descricao       String
+  entrada         String?  // dados de entrada
+  saida           String?  // resultado
+  status          String   @default("pendente") // pendente, em_andamento, concluida, falhou
+  prioridade      Int      @default(3)
+  createdAt       DateTime @default(now())
+  concluidaEm     DateTime?
+
+  delegador       ConfiguracaoIA @relation("TarefaDelegada", fields: [delegadoPor], references: [id])
+  receptor        ConfiguracaoIA @relation("TarefaRecebida", fields: [delegadoPara], references: [id])
+
+  @@map("tarefas_ia")
+}
+
+model LogIA {
+  id              String   @id @default(cuid())
+  configuracaoId  String?
+  tipo            String   // chat, analise, composicao, erro
+  entrada         String?
+  saida           String?
+  tokensUsados    Int?
+  tempoMs         Int?
+  sucesso         Boolean  @default(true)
+  erro            String?
+  createdAt       DateTime @default(now())
+
+  @@map("logs_ia")
+}
